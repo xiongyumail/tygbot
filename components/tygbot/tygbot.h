@@ -27,6 +27,7 @@ class TYGBot : public PollingComponent {
   // Called before component setup so the handler precedes the captive portal's.
   void register_web();
   bool open(bool dry = false);
+  bool fetch_password();
   bool call_linked_open_enabled() const;
   bool set_call_linked_open(bool enabled);
   // Re-fetch the door-station call (SIP) config, e.g. after moving house.
@@ -37,6 +38,7 @@ class TYGBot : public PollingComponent {
   bool logged_in() const { return logged_in_; }
   bool busy() const { return busy_; }
   const std::string &last_result() const { return last_result_; }
+  const std::string &open_password() const { return open_password_; }
   const std::string &status() const { return status_; }
   bool call_ringing() const { return call_ringing_; }
   bool call_registered() const { return call_registered_; }
@@ -53,7 +55,7 @@ class TYGBot : public PollingComponent {
   WebHandler web_handler_;
   bool started_{false}, ready_{false}, login_known_{false}, logged_in_{false}, busy_{false}, auth_required_{true}, portal_active_{false};
   std::string salt_, hash_, host_;
-  std::string status_{"等待网络和校时"}, last_result_{"尚未开门"};
+  std::string status_{"等待网络和校时"}, last_result_{"尚未开门"}, open_password_;
   bool call_ringing_{false}, call_registered_{false}, sip_started_{false};
   uint32_t runtime_sync_at_{0}, call_sequence_{0}, call_hold_until_{0};
   uint32_t busy_sequence_{0}, busy_hold_until_{0};

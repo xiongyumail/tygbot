@@ -27,7 +27,9 @@ function fixture() {
       requests.push(args);
       const setting = args[0] === '/settings' ? JSON.parse(args[1].body).call_linked_open : null;
       return { status: 200, ok: true,
-        json: async () => setting === null ? ({ ok: true, seconds: 2.660329 })
+        json: async () => args[0] === '/password?from=web'
+          ? ({ ok: true, open_password: { password: '824650', display: '* 824650', end_time: '2026-12-25 13:56:00' } })
+          : setting === null ? ({ ok: true, seconds: 2.660329 })
           : ({ ok: true, call_linked_open: setting, detail: setting ? '来电联动开门已开启，下次来电生效' : '来电联动开门已关闭' }),
         text: async () => 'Update Successful!' };
     } }
@@ -106,4 +108,20 @@ test('selected names and matched call source replace opaque identifiers', () => 
   assert.match(f.element('linkedNote').textContent, /成功后结束来电/);
   f.handlers.events.call({ ringing: false, ended_by: 'declined' });
   assert.match(f.element('settingMsg').textContent, /已发送 603/);
+});
+
+test('offline door password updates from SSE and manual fetch button', async () => {
+  const f = fixture();
+  f.handlers.onSnapshot({ login: { ok: true }, open_password: null });
+  assert.equal(f.element('passCard').hidden, true);
+  assert.equal(f.element('passShort').textContent, '—');
+  await f.element('getPass').onclick();
+  assert.equal(f.requests.length, 1);
+  assert.equal(f.requests[0][0], '/password?from=web');
+  assert.equal(f.element('passCard').hidden, false);
+  assert.equal(f.element('passCode').textContent, '* 824650');
+  assert.equal(f.element('passMeta').textContent, '有效至 13:56');
+  assert.equal(f.element('passShort').textContent, '* 824650 · 至 13:56');
+  f.handlers.events.password({ password: '' });
+  assert.equal(f.element('passCard').hidden, true);
 });

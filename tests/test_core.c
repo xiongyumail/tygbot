@@ -51,6 +51,16 @@ int main(void) {
     tg_open_detail(v, open_msg, sizeof(open_msg)); CHECK(!strcmp(open_msg, "服务器未确认开门成功（代码 2002）；没有自动重发")); cJSON_Delete(v);
     v = json("{\"result\":\"0\",\"code\":0}"); CHECK(!tg_open_ok(v));
     tg_open_detail(v, open_msg, sizeof(open_msg)); CHECK(!strcmp(open_msg, "服务器未确认开门成功；没有自动重发")); cJSON_Delete(v);
+    tg_open_pass pass; char pass_disp[32] = "";
+    v = json("{\"result\":\"0\",\"code\":\"0\",\"password\":\"824650\",\"startTime\":\"2026-12-25 12:56:00\",\"endTime\":\"2026-12-25 13:56:00\"}");
+    CHECK(tg_parse_open_password(v, &pass, open_msg, sizeof(open_msg)));
+    CHECK(!strcmp(pass.password, "824650")); CHECK(!strcmp(pass.end_time, "2026-12-25 13:56:00"));
+    tg_open_pass_display(pass.password, pass_disp, sizeof(pass_disp)); CHECK(!strcmp(pass_disp, "* 824650"));
+    tg_open_pass_display("*824650", pass_disp, sizeof(pass_disp)); CHECK(!strcmp(pass_disp, "*824650")); cJSON_Delete(v);
+    v = json("{\"result\":\"0\",\"code\":\"1\",\"reason\":\"房间编号不存在\"}");
+    CHECK(!tg_parse_open_password(v, &pass, open_msg, sizeof(open_msg))); CHECK(strstr(open_msg, "房间编号不存在")); cJSON_Delete(v);
+    v = json("{\"result\":\"0\",\"code\":\"0\",\"password\":\"bad!pw\"}");
+    CHECK(!tg_parse_open_password(v, &pass, open_msg, sizeof(open_msg))); CHECK(!*pass.password); cJSON_Delete(v);
     v = json("{\"code\":0,\"data\":\"开门成功\"}"); CHECK(!tg_open_ok(v)); cJSON_Delete(v);
     v = json("{\"result\":false,\"code\":false,\"data\":\"开门成功\"}"); CHECK(!tg_open_ok(v)); cJSON_Delete(v);
     v = json("{\"code\":0,\"data\":{\"areaList\":[{\"organizationSeq\":\"org\",\"list\":[{\"valid\":1,\"mobile\":\"13800000000\",\"token\":\"fake-token\",\"householdSerial\":\"room\"}]}]}}");

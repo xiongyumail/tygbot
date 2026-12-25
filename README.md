@@ -66,12 +66,12 @@ esptool.py --chip esp32c3 write_flash 0x0 tygbot-esp32c3-<版本>.factory.bin
 
 | 类别 | 实体 |
 | --- | --- |
-| 开门 | 开门、门禁检查（不开门）、最近开门结果、登录状态、服务状态、当前住房、当前门禁 |
+| 开门 | 开门、获取临时密码、门禁检查（不开门）、最近开门结果、临时开门密码、登录状态、服务状态、当前住房、当前门禁 |
 | 来电 | 门禁来电、来电来源、来电标识（诊断）、来电服务状态、来电联动开门、重新获取来电配置 |
 | 诊断 | 服务就绪、开门处理中、来电服务已连接、内存、运行时间、Wi-Fi 信号 |
 | 其他 | 蓝牙网关（在蓝牙集成中出现）、设备页的“访问”入口 |
 
-实体名称为“英文 中文”格式，如 `Door Call 门禁来电`。需要纯中文时在实体设置中修改显示名称；不要修改固件中的名称，否则 Home Assistant 会当作新实体。设备信息中的固件版本带构建提交号，如 `1.3.2+a1b2c`。
+实体名称为“英文 中文”格式，如 `Door Call 门禁来电`。需要纯中文时在实体设置中修改显示名称；不要修改固件中的名称，否则 Home Assistant 会当作新实体。设备信息中的固件版本带构建提交号，如 `1.4.0+a1b2c`。
 
 呼叫通知可用自动化实现（实体 ID 以 Home Assistant 中显示的为准）：
 
@@ -162,7 +162,8 @@ automation:
 | GET | `/households`、`/doors`、`/target` | 授权列表与当前选择 |
 | POST | `/login/send`、`/login/captcha`、`/login/sms` | 登录 |
 | POST | `/door?dry=1` | 门禁检查，不开门 |
-| POST | `/door?from=web` | 开门 |
+| POST | `/door?from=web` | 开门（服务端拒绝时自动拉取离线临时密码） |
+| POST | `/password` | 获取当前门禁的离线临时密码 |
 | POST | `/settings` | 保存“来电联动开门”开关 |
 | POST | `/target` | 验证并保存当前住房和门禁 |
 | POST | `/update` | 上传 `ota.bin`（multipart 表单）；只接受本设备网页的同源请求，配网热点上不限 |
@@ -178,6 +179,7 @@ automation:
 | `login` | 登录状态变化 | `ok`、`at` |
 | `call` | 门禁来电开始或结束 | `ringing`、`source`、`matched`、`ended_by`、`ts` |
 | `target` | 当前住房或门禁变化 | `selected`、`automatic_supported`、`household`、`door` |
+| `password` | 获取或清空临时密码 | `password`、`display`、`start_time`、`end_time`、`at`、`door` |
 | `settings` | 来电联动设置变化 | `call_linked_open` |
 
 ```

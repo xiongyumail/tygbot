@@ -1,14 +1,14 @@
 substitutions:
   device_name: tygbot
   device_friendly_name: TYGBot
-  repository_ref: v1.3.2
+  repository_ref: v1.4.0
 
 esphome:
   name: ${device_name}
   friendly_name: ${device_friendly_name}
   project:
     name: xiongyu.tygbot
-    version: "1.3.2"
+    version: "1.4.0"
   compile_process_limit: 2
 
 esp32:
@@ -101,6 +101,11 @@ button:
     on_press:
       - lambda: id(tygbot_core).open(false);
   - platform: template
+    name: Get Password 获取临时密码
+    icon: mdi:dialpad
+    on_press:
+      - lambda: id(tygbot_core).fetch_password();
+  - platform: template
     name: Door Check 门禁检查（不开门）
     icon: mdi:connection
     entity_category: diagnostic
@@ -183,6 +188,15 @@ text_sensor:
     lambda: |-
       const auto &v = id(tygbot_core).last_result();
       if (id(tygbot_last_door).has_state() && id(tygbot_last_door).state == v) return {};
+      return v;
+    update_interval: 2s
+  - platform: template
+    id: tygbot_open_password
+    name: Open Password 临时开门密码
+    icon: mdi:dialpad
+    lambda: |-
+      const auto &v = id(tygbot_core).open_password();
+      if (id(tygbot_open_password).has_state() && id(tygbot_open_password).state == v) return {};
       return v;
     update_interval: 2s
   - platform: template

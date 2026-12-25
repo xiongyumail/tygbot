@@ -26,11 +26,12 @@ extern const unsigned int events_size;
 extern const unsigned char setup_start[];
 extern const unsigned int setup_size;
 #define TG_SSE_STACK_BYTES 6144
-#define TG_WEB_VERSION "1.3.2"
+#define TG_WEB_VERSION "1.4.0"
 typedef struct { uint32_t sequence; char kind[16], data[TG_EVENT_SIZE]; } event_record;
 static event_record history[TG_EVENT_COUNT];
 static uint32_t sequence;
 static char boot[9], last_door[TG_EVENT_SIZE], last_door_detail[TG_DETAIL], last_door_at[24];
+static tg_open_pass last_pass;
 static int login = -1;
 static time_t login_at;
 static bool busy;
@@ -79,12 +80,46 @@ void tg_login_note(int state, bool relogin) {
     cJSON_AddBoolToObject(v, "ok", state == 1); cJSON_AddNumberToObject(v, "ts", time(NULL)); cJSON_AddStringToObject(v, "at", at);
     tg_event("login", v); cJSON_Delete(v);
 }
+static cJSON *pass_json(const tg_open_pass *p) {
+    cJSON *v = cJSON_CreateObject();
+    char disp[32] = ""; tg_open_pass_display(p->password, disp, sizeof(disp));
+    cJSON_AddStringToObject(v, "password", p->password);
+    cJSON_AddStringToObject(v, "display", disp);
+    cJSON_AddStringToObject(v, "start_time", p->start_time);
+    cJSON_AddStringToObject(v, "end_time", p->end_time);
+    cJSON_AddStringToObject(v, "at", p->at);
+    cJSON_AddNumberToObject(v, "ts", (double)p->ts);
+    cJSON_AddStringToObject(v, "door", p->door);
+    return v;
+}
+void tg_pass_note(const tg_open_pass *pass) {
+    if (!pass || !*pass->password) return;
+    xSemaphoreTake(tg_state_lock, portMAX_DELAY);
+    last_pass = *pass;
+    xSemaphoreGive(tg_state_lock);
+    cJSON *v = pass_json(pass);
+    if (v) { tg_event("password", v); cJSON_Delete(v); }
+}
+void tg_pass_clear(void) {
+    xSemaphoreTake(tg_state_lock, portMAX_DELAY);
+    bool had = *last_pass.password != 0;
+    memset(&last_pass, 0, sizeof(last_pass));
+    xSemaphoreGive(tg_state_lock);
+    if (had) { cJSON *v = cJSON_CreateObject(); cJSON_AddStringToObject(v, "password", ""); tg_event("password", v); cJSON_Delete(v); }
+}
 void tg_door_status_get(tg_door_status *out) {
     xSemaphoreTake(tg_state_lock, portMAX_DELAY);
     out->busy = busy; out->busy_sequence = busy_sequence; out->login = login;
     out->has_door = *last_door_detail != 0;
     tg_copy(out->door_detail, sizeof(out->door_detail), last_door_detail); tg_copy(out->door_at, sizeof(out->door_at), last_door_at);
     out->has_check = *check_at != 0; tg_copy(out->check_detail, sizeof(out->check_detail), check_detail);
+    out->open_password[0] = 0;
+    if (*last_pass.password) {
+        char disp[32] = ""; tg_open_pass_display(last_pass.password, disp, sizeof(disp));
+        if (strlen(last_pass.end_time) >= 16)
+            snprintf(out->open_password, sizeof(out->open_password), "%s（至 %.5s）", disp, last_pass.end_time + 11);
+        else tg_copy(out->open_password, sizeof(out->open_password), disp);
+    }
     xSemaphoreGive(tg_state_lock);
 }
 void tg_target_state_get(tg_target_state *out) {
@@ -113,9 +148,11 @@ void tg_target_note(const tg_room *selected_room, const tg_door *selected_door, 
         tg_copy(next.door_code, sizeof(next.door_code), selected_door->code);
     }
     xSemaphoreTake(tg_state_lock, portMAX_DELAY);
+    bool door_changed = strcmp(target.door_code, next.door_code) != 0;
     bool changed = memcmp(&target, &next, sizeof(next)) != 0;
     target = next;
     xSemaphoreGive(tg_state_lock);
+    if (door_changed) tg_pass_clear();
     if (changed) { cJSON *v = target_json(&next); tg_event("target", v); cJSON_Delete(v); }
 }
 void tg_set_busy(bool value) {
@@ -154,7 +191,9 @@ cJSON *tg_snapshot(void) {
     cJSON_AddStringToObject(v, "version", TG_WEB_VERSION);
     cJSON_AddStringToObject(v, "commit", tg_build_commit);
     selected = target;
+    tg_open_pass pass = last_pass;
     xSemaphoreGive(tg_state_lock);
+    cJSON_AddItemToObject(v, "open_password", *pass.password ? pass_json(&pass) : cJSON_CreateNull());
     cJSON_AddItemToObject(v, "target", target_json(&selected));
     cJSON_AddBoolToObject(v, "call_linked_open", tg_call_linked_open_get());
     tg_call_state state; tg_sip_state(&state);
@@ -336,7 +375,7 @@ static void sse_task(void *arg) {
     xSemaphoreTake(tg_state_lock, portMAX_DELAY); sse_closed++; xSemaphoreGive(tg_state_lock);
     xSemaphoreGive(stream_slots); vTaskDelete(NULL);
 }
-typedef enum { JOB_OPEN, JOB_DRY, JOB_SEND, JOB_CAPTCHA, JOB_SMS, JOB_HOUSEHOLDS, JOB_DOORS,
+typedef enum { JOB_OPEN, JOB_DRY, JOB_PASSWORD, JOB_SEND, JOB_CAPTCHA, JOB_SMS, JOB_HOUSEHOLDS, JOB_DOORS,
                JOB_TARGET_GET, JOB_TARGET_SET, JOB_SETTING } job_kind;
 typedef struct {
     httpd_req_t *req; job_kind kind; char value[16], source[16]; int64_t submitted;
@@ -420,12 +459,31 @@ static void worker(void *unused) {
                     else
                         strncat(detail, "；来电已结束，无需发送 603", TG_DETAIL - strlen(detail) - 1);
                 }
+                if (!ok && !j.automatic && strstr(detail, "服务器未确认开门成功")) {
+                    tg_open_pass pass = {0}; char pass_detail[TG_DETAIL] = "";
+                    if (tg_open_password(&pass, pass_detail)) {
+                        tg_pass_note(&pass);
+                        char disp[32] = ""; tg_open_pass_display(pass.password, disp, sizeof(disp));
+                        size_t cur = strlen(detail);
+                        if (*disp && cur + strlen(disp) + 20 < sizeof(detail))
+                            snprintf(detail + cur, sizeof(detail) - cur, "；临时密码 %s", disp);
+                        cJSON_AddItemToObject(result, "open_password", pass_json(&pass));
+                    }
+                }
                 tg_door_note(ok, detail, elapsed, reply_wait, j.source); tg_set_busy(false);
                 cJSON_AddNumberToObject(result, "seconds", elapsed); code = ok ? 200 : 500;
             } else {
                 ok = tg_open(true, detail, &reply_wait);
                 double elapsed = (esp_timer_get_time() - j.submitted) / 1000000.0;
                 note_check(ok, detail); cJSON_AddNumberToObject(result, "seconds", elapsed); code = ok ? 200 : 500;
+            }
+        } else if (j.kind == JOB_PASSWORD) {
+            tg_open_pass pass = {0};
+            ok = tg_open_password(&pass, detail);
+            code = ok ? 200 : 409;
+            if (ok) {
+                tg_pass_note(&pass);
+                cJSON_AddItemToObject(result, "open_password", pass_json(&pass));
             }
         } else if (j.kind == JOB_HOUSEHOLDS || j.kind == JOB_DOORS) {
             const char *key = j.kind == JOB_HOUSEHOLDS ? "households" : "doors";
@@ -491,6 +549,12 @@ bool tg_submit_open(bool dry) {
     if (!jobs) return false;
     job j = {.kind = dry ? JOB_DRY : JOB_OPEN, .submitted = esp_timer_get_time(),
              .call_generation = dry ? 0 : ringing_generation()};
+    strcpy(j.source, "HA");
+    return xQueueSend(jobs, &j, 0) == pdTRUE;
+}
+bool tg_submit_password(void) {
+    if (!jobs) return false;
+    job j = {.kind = JOB_PASSWORD, .submitted = esp_timer_get_time()};
     strcpy(j.source, "HA");
     return xQueueSend(jobs, &j, 0) == pdTRUE;
 }
@@ -662,6 +726,7 @@ static esp_err_t handle(httpd_req_t *req, const char *body) {
             char query[96], dry[8]; bool is_dry = httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK && httpd_query_key_value(query, "dry", dry, sizeof(dry)) == ESP_OK && !strcmp(dry, "1");
             return queue_job(req, is_dry ? JOB_DRY : JOB_OPEN, NULL);
         }
+        if (!strcmp(path, "/password")) return queue_job(req, JOB_PASSWORD, NULL);
         if (!strcmp(path, "/settings")) {
             cJSON *json = read_json(body); cJSON *item = json ? cJSON_GetObjectItemCaseSensitive(json, "call_linked_open") : NULL;
             if (!cJSON_IsBool(item)) { cJSON_Delete(json); return failure(req, 400, "设置格式错误"); }

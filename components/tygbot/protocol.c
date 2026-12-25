@@ -85,7 +85,7 @@ static void invalidate(void) {
 }
 /* Keep the stored session: the next check re-validates it, so a misread reply costs no SMS login. */
 static void session_rejected(void) {
-    invalidate(); selection_cache_clear(); tg_target_note(NULL, NULL, false, false); tg_login_note(0, false);
+    invalidate(); selection_cache_clear(); tg_pass_clear(); tg_target_note(NULL, NULL, false, false); tg_login_note(0, false);
 }
 /* The worker owns protocol operations. Callback never stops/destroys its own client. */
 static void ws_event(void *arg, esp_event_base_t base, int32_t id, void *data) {
@@ -437,6 +437,30 @@ static bool open_selected(bool dry, const char *caller, uint32_t generation, cha
 bool tg_open(bool dry, char *detail, double *reply_wait) { return open_selected(dry, NULL, 0, detail, reply_wait); }
 bool tg_open_call(const char *caller, uint32_t generation, char *detail, double *reply_wait) {
     return open_selected(false, caller, generation, detail, reply_wait);
+}
+bool tg_open_password(tg_open_pass *out, char *detail) {
+    if (out) memset(out, 0, sizeof(*out));
+    if (!door_unique || !*room.mobile || !*room.household || !*door.code) {
+        if (!tg_refresh(false, detail)) return false;
+    }
+    if (!door_unique) { error(detail, "门禁不唯一，请在设备网页选择当前门禁"); return false; }
+    if (!discover(detail)) return false;
+    cJSON *body = cJSON_CreateObject();
+    cJSON_AddStringToObject(body, "phone", room.mobile);
+    cJSON_AddStringToObject(body, "householdSerial", room.household);
+    cJSON_AddStringToObject(body, "code", door.code);
+    if (!body || cJSON_GetArraySize(body) != 3) { cJSON_Delete(body); error(detail, "请求内存不足"); return false; }
+    cJSON *v = post(cps, "/vdcs_hori/servlet/getOpenPassword", body, tg_cfg.user_token, detail);
+    if (!v) return false;
+    bool ok = tg_parse_open_password(v, out, detail, TG_DETAIL);
+    cJSON_Delete(v);
+    if (ok && out) {
+        out->ts = time(NULL);
+        tg_timestamp(out->at, sizeof(out->at), false);
+        if (*door.group && *door.name) snprintf(out->door, sizeof(out->door), "%s · %s", door.group, door.name);
+        else tg_copy(out->door, sizeof(out->door), *door.name ? door.name : "门禁");
+    }
+    return ok;
 }
 static bool captcha_fetch(const char *phone, char **out, char *detail) {
     if (!discover(detail)) return false;

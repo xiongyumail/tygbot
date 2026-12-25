@@ -37,9 +37,12 @@ typedef struct {
     uint32_t busy_sequence;
     int login; /* -1 unknown, 0 logged out, 1 logged in */
     char door_detail[TG_DETAIL], door_at[24], check_detail[TG_DETAIL];
+    char open_password[64];
 } tg_door_status;
 void tg_door_status_get(tg_door_status *out);
 void tg_door_note(bool ok, const char *detail, double seconds, double reply_wait, const char *source);
+void tg_pass_note(const tg_open_pass *pass);
+void tg_pass_clear(void);
 void tg_target_note(const tg_room *room, const tg_door *door, bool door_selected, bool caller_unique);
 void tg_target_state_get(tg_target_state *out);
 
@@ -72,6 +75,8 @@ void tg_door_diagnostics(cJSON *v);
 bool tg_open(bool dry, char *detail, double *reply_wait);
 /* Automatic opening is allowed only when the INVITE user equals the selected door code. */
 bool tg_open_call(const char *caller, uint32_t generation, char *detail, double *reply_wait);
+/* Fetch a short-lived offline keypad password for the selected door. */
+bool tg_open_password(tg_open_pass *out, char *detail);
 bool tg_login_send(const char *phone, char **captcha, char *detail);
 bool tg_login_captcha(const char *code, bool *sent, char **captcha, char *detail);
 bool tg_login_sms(const char *code, bool *linked, char *detail);
@@ -91,6 +96,7 @@ bool tg_web_submit(httpd_req_t *req, const char *body);
 void tg_web_set_captive_portal(bool active, const char *ap_ip);
 /* Queued on the same worker as HTTP; never performs networking on the caller. */
 bool tg_submit_open(bool dry);
+bool tg_submit_password(void);
 /* SIP task submits one immutable automatic-open candidate when an INVITE begins. */
 bool tg_submit_call_open(uint32_t generation, const char *caller);
 /* Reuses the settings worker so HA and the web page have identical semantics. */

@@ -61,6 +61,11 @@ typedef struct {
     /* door_name holds "group · name" whole (95 + 5 + 95 bytes): a cut could split a UTF-8 character. */
     char household_name[96], door_name[200], door_code[128];
 } tg_target_state;
+/* Offline door password fetched from the cloud; kept in RAM only. */
+typedef struct {
+    char password[24], start_time[24], end_time[24], at[24], door[96];
+    int64_t ts;
+} tg_open_pass;
 
 const char *tg_string(const cJSON *value, const char *key);
 cJSON *tg_parse_json(const char *text);
@@ -76,6 +81,8 @@ bool tg_uums_ok(const cJSON *value, const char *code);
 bool tg_cps_ok(const cJSON *value);
 bool tg_open_ok(const cJSON *value);
 void tg_open_detail(const cJSON *value, char *detail, size_t capacity);
+bool tg_parse_open_password(const cJSON *value, tg_open_pass *out, char *detail, size_t capacity);
+void tg_open_pass_display(const char *password, char *out, size_t capacity);
 bool tg_select_room(const cJSON *value, const tg_config *config, tg_room *room, char *detail);
 bool tg_parse_doors(const cJSON *value, tg_door *doors, size_t *count, char *detail);
 bool tg_select_door(const tg_config *config, const tg_door *doors, size_t count, size_t *index);

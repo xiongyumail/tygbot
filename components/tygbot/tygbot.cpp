@@ -220,6 +220,7 @@ void TYGBot::update() {
     last_result_ = door.door_detail;
     last_result_ += " · "; last_result_ += door.door_at;
   }
+  open_password_ = door.open_password;
   status_ = !tg_time_ready() ? "等待网络校时" : busy_ ? "正在请求开门" :
       door.has_check ? door.check_detail : !login_known_ ? "正在检查登录" : logged_in_ ? "已登录" : "请在设备网页短信登录";
   if (sip_started_) {
@@ -239,6 +240,11 @@ void TYGBot::update() {
 bool TYGBot::open(bool dry) {
   if (!ready_ || !network::is_connected() || !tg_time_ready()) { status_ = "设备尚未就绪，未发送开门请求"; return false; }
   if (!tg_submit_open(dry)) { status_ = "服务忙，未发送请求"; return false; }
+  return true;
+}
+bool TYGBot::fetch_password() {
+  if (!ready_ || !network::is_connected() || !tg_time_ready()) { status_ = "设备尚未就绪，未获取密码"; return false; }
+  if (!tg_submit_password()) { status_ = "服务忙，未获取密码"; return false; }
   return true;
 }
 bool TYGBot::call_linked_open_enabled() const { return ready_ && tg_call_linked_open_get(); }

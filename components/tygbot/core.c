@@ -150,6 +150,64 @@ void tg_open_detail(const cJSON *v, char *detail, size_t cap) {
     if (*note) snprintf(detail, cap, "服务器未确认开门成功（%s）；没有自动重发", note);
     else tg_copy(detail, cap, "服务器未确认开门成功；没有自动重发");
 }
+void tg_open_pass_display(const char *password, char *out, size_t cap) {
+    if (!out || !cap) return;
+    *out = 0;
+    if (!password || !*password) return;
+    if (password[0] == '*') tg_copy(out, cap, password);
+    else snprintf(out, cap, "* %s", password);
+}
+bool tg_parse_open_password(const cJSON *v, tg_open_pass *out, char *detail, size_t cap) {
+    if (out) memset(out, 0, sizeof(*out));
+    const cJSON *code_item = cJSON_GetObjectItemCaseSensitive(v, "code");
+    bool code_ok = !code_item || tg_is_code(v, "code", "0");
+    if (tg_uums_ok(v, NULL) && code_ok) {
+        const char *raw = tg_string(v, "password");
+        while (*raw && (unsigned char)*raw <= 32) raw++;
+        char clean[24] = "";
+        size_t n = 0;
+        bool valid = true;
+        for (const char *p = raw; *p; p++) {
+            if ((unsigned char)*p <= 32) {
+                while (*p && (unsigned char)*p <= 32) p++;
+                if (*p) valid = false;
+                break;
+            }
+            if (!((*p >= '0' && *p <= '9') || *p == '*' || *p == '#') || n + 1 >= sizeof(clean)) {
+                valid = false;
+                break;
+            }
+            clean[n++] = *p;
+        }
+        clean[n] = 0;
+        if (valid && n > 0 && out) {
+            strcpy(out->password, clean);
+            copy_utf8_clean(out->start_time, sizeof(out->start_time), tg_string(v, "startTime"), sizeof(out->start_time) - 1);
+            copy_utf8_clean(out->end_time, sizeof(out->end_time), tg_string(v, "endTime"), sizeof(out->end_time) - 1);
+            if (detail && cap) tg_copy(detail, cap, "已获取临时密码");
+            return true;
+        }
+    }
+    if (detail && cap) {
+        char note[64] = "";
+        const char *keys[] = {"reason", "message"};
+        for (unsigned i = 0; i < sizeof(keys) / sizeof(*keys) && !*note; i++) {
+            const char *text = tg_string(v, keys[i]);
+            if (*text) copy_utf8_clean(note, sizeof(note), text, 60);
+        }
+        if (!*note && code_item) {
+            char code[25] = "";
+            if (cJSON_IsString(code_item) && code_item->valuestring && strcmp(code_item->valuestring, "0")
+                && copy_utf8_clean(code, sizeof(code), code_item->valuestring, 24))
+                snprintf(note, sizeof(note), "代码 %s", code);
+            else if (cJSON_IsNumber(code_item) && code_item->valuedouble == code_item->valueint && code_item->valueint != 0)
+                snprintf(note, sizeof(note), "代码 %d", code_item->valueint);
+        }
+        if (*note) snprintf(detail, cap, "获取临时密码失败（%s）", note);
+        else tg_copy(detail, cap, "获取临时密码失败");
+    }
+    return false;
+}
 bool tg_select_room(const cJSON *v, const tg_config *cfg, tg_room *out, char *detail) {
     memset(out, 0, sizeof(*out));
     const cJSON *data = cJSON_GetObjectItemCaseSensitive(v, "data");
