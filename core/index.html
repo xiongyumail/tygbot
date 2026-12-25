@@ -134,7 +134,7 @@
     <div id="msg" role="status" aria-live="polite"></div>
     <div id="call" class="notice" role="status" aria-live="polite" hidden></div>
     <div id="passCard" class="pass-box" role="status" aria-live="polite" hidden>
-      <div class="pass-title">门口机临时密码</div>
+      <div class="pass-title">门禁临时密码</div>
       <div class="pass-code" id="passCode"></div>
       <div class="pass-foot"><span id="passMeta"></span><button class="ghost" id="copyPass" type="button">复制</button></div>
     </div>
@@ -442,7 +442,7 @@ $('getPass').onclick = async () => {
     stop();
     if (j.ok && j.open_password && j.open_password.password) {
       S.open_password = j.open_password;
-      say(msg, '已获取临时密码，请在门口机输入', 'ok');
+      say(msg, '已获取临时密码，请在门禁输入', 'ok');
     } else say(msg, j.detail || '获取临时密码失败', 'bad');
   } catch (e) {
     stop(); say(msg, '服务未连接', 'bad');

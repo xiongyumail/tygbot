@@ -28,7 +28,7 @@ function fixture() {
       const setting = args[0] === '/settings' ? JSON.parse(args[1].body).call_linked_open : null;
       return { status: 200, ok: true,
         json: async () => args[0] === '/password?from=web'
-          ? ({ ok: true, open_password: { password: '824650', display: '* 824650', end_time: '2026-12-25 13:56:00' } })
+          ? ({ ok: true, open_password: { password: '123456', display: '* 123456', end_time: '2026-01-01 13:00:00' } })
           : setting === null ? ({ ok: true, seconds: 2.660329 })
           : ({ ok: true, call_linked_open: setting, detail: setting ? '来电联动开门已开启，下次来电生效' : '来电联动开门已关闭' }),
         text: async () => 'Update Successful!' };
@@ -119,9 +119,9 @@ test('offline door password updates from SSE and manual fetch button', async () 
   assert.equal(f.requests.length, 1);
   assert.equal(f.requests[0][0], '/password?from=web');
   assert.equal(f.element('passCard').hidden, false);
-  assert.equal(f.element('passCode').textContent, '* 824650');
-  assert.equal(f.element('passMeta').textContent, '有效至 13:56');
-  assert.equal(f.element('passShort').textContent, '* 824650 · 至 13:56');
+  assert.equal(f.element('passCode').textContent, '* 123456');
+  assert.equal(f.element('passMeta').textContent, '有效至 13:00');
+  assert.equal(f.element('passShort').textContent, '* 123456 · 至 13:00');
   f.handlers.events.password({ password: '' });
   assert.equal(f.element('passCard').hidden, true);
 });

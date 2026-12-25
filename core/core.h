@@ -9,7 +9,7 @@
 #define TG_DETAIL 192
 #define TG_EVENT_SIZE 384
 #define TG_EVENT_COUNT 8 /* SSE push queue, not a history; a reconnect also gets a snapshot. */
-#define TG_LOGGED_OUT "桃园谷未登录"
+#define TG_LOGGED_OUT "账号未登录"
 
 typedef struct {
     char code[128], number[16], name[96], id[64], group[96];
