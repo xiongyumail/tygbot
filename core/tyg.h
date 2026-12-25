@@ -15,6 +15,7 @@ bool tg_talk_save(void);
 extern SemaphoreHandle_t tg_state_lock;
 extern SemaphoreHandle_t tg_action_lock;
 extern bool tg_http_auth_required;
+bool tg_hmac_sha256(const unsigned char *key, size_t key_len, const unsigned char *data, size_t data_len, unsigned char out[32]);
 bool tg_password_hash(const char *password, const unsigned char *salt, unsigned char *out);
 bool tg_storage_save(void);
 bool tg_call_linked_open_get(void);

@@ -13,7 +13,7 @@ from esphome.core import CORE
 
 _LOGGER = logging.getLogger(__name__)
 # Web UI sharing relies on ESPHome internals (web_server headers, mdns service count).
-TESTED_ESPHOME = ("2026.9.", "2026.10.")
+TESTED_ESPHOME = ("2026.10.", "2026.12.")
 DEPENDENCIES = ["esp32", "wifi"]
 AUTO_LOAD = ["json", "web_server_base"]
 tygbot_ns = cg.esphome_ns.namespace("tygbot")
@@ -50,7 +50,7 @@ def validate_framework(config):
     if not ESPHOME_VERSION.startswith(TESTED_ESPHOME):
         _LOGGER.warning("TYGBot is tested with ESPHome %s; found %s",
                         ", ".join(version + "x" for version in TESTED_ESPHOME), ESPHOME_VERSION)
-    # HA shows the project version as the firmware: append the built commit, e.g. 1.3.1+a1b2c.
+    # HA shows the project version as the firmware: append the built commit, e.g. 1.3.2+a1b2c.
     project = fv.full_config.get().get("esphome", {}).get("project")
     commit = build_commit()
     if commit and project and "+" not in project["version"]:
@@ -98,7 +98,13 @@ async def to_code(config):
         cg.add(var.set_password_verifier(salt.hex(), digest.hex()))
     cg.add(var.set_host(config["host"]))
     esp32.add_idf_component(name="espressif/esp_websocket_client", ref="1.4.0")
-    for name in ("esp_http_client", "esp_http_server", "json", "nvs_flash", "mbedtls", "esp_timer"):
+    idf_version = esp32.idf_version() if hasattr(esp32, "idf_version") else None
+    if idf_version is not None and idf_version.major >= 6:
+        esp32.add_idf_component(name="espressif/cjson", ref="1.7.19")
+        builtin_idf = ("esp_http_client", "esp_http_server", "nvs_flash", "mbedtls", "esp_timer")
+    else:
+        builtin_idf = ("esp_http_client", "esp_http_server", "json", "nvs_flash", "mbedtls", "esp_timer")
+    for name in builtin_idf:
         esp32.include_builtin_idf_component(name)
     esp32.require_certificate_bundle()
     for name, value in {

@@ -4,7 +4,11 @@
 #include <ctype.h>
 #include <stdlib.h>
 #include <strings.h>
+#ifdef ESP_PLATFORM
+#include "esp_rom_md5.h"
+#else
 #include "mbedtls/md5.h"
+#endif
 #include "mbedtls/base64.h"
 
 bool tg_on_captive_interface(bool active, const char *local_ip, const char *ap_ip) {
@@ -251,10 +255,8 @@ static void hex_digest(const unsigned char hash[16], char out[33]) {
     for (int i = 0; i < 16; i++) { out[i * 2] = digits[hash[i] >> 4]; out[i * 2 + 1] = digits[hash[i] & 15]; }
     out[32] = 0;
 }
-void tg_md5_hex(const char *text, char out[33]) {
-    unsigned char hash[16]; mbedtls_md5((const unsigned char *)text, strlen(text), hash);
-    hex_digest(hash, out);
-}
+static void md5_join(const char *const *parts, size_t count, char out[33]);
+void tg_md5_hex(const char *text, char out[33]) { md5_join(&text, 1, out); }
 bool tg_talk_password(const char *encoded, char out[33]) {
     unsigned char plain[96]; size_t length = 0;
     *out = 0;
@@ -460,13 +462,24 @@ int tg_sip_expires(const char *m, const char *contact, int fallback) {
 }
 /* MD5 over "a:b:..." fed piece by piece, so no text buffer or printf is needed. */
 static void md5_join(const char *const *parts, size_t count, char out[33]) {
-    mbedtls_md5_context ctx; unsigned char hash[16];
+    unsigned char hash[16];
+#ifdef ESP_PLATFORM
+    md5_context_t ctx;
+    esp_rom_md5_init(&ctx);
+    for (size_t i = 0; i < count; i++) {
+        if (i) esp_rom_md5_update(&ctx, ":", 1);
+        esp_rom_md5_update(&ctx, parts[i], strlen(parts[i]));
+    }
+    esp_rom_md5_final(hash, &ctx);
+#else
+    mbedtls_md5_context ctx;
     mbedtls_md5_init(&ctx); mbedtls_md5_starts(&ctx);
     for (size_t i = 0; i < count; i++) {
         if (i) mbedtls_md5_update(&ctx, (const unsigned char *)":", 1);
         mbedtls_md5_update(&ctx, (const unsigned char *)parts[i], strlen(parts[i]));
     }
     mbedtls_md5_finish(&ctx, hash); mbedtls_md5_free(&ctx);
+#endif
     hex_digest(hash, out); memset(hash, 0, sizeof(hash));
 }
 void tg_sip_digest(const char *user, const char *realm, const char *password, const char *method, const char *uri,

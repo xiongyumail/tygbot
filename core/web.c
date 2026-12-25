@@ -11,7 +11,6 @@
 #include "esp_system.h"
 #include "esp_heap_caps.h"
 #include "lwip/sockets.h"
-#include "mbedtls/md.h"
 #include "mbedtls/base64.h"
 #include "lwip/inet.h"
 
@@ -197,7 +196,7 @@ static bool password_ok(const char *value) {
 }
 static void signature(long long expires, char *out) {
     char seed[64]; unsigned char hash[32]; snprintf(seed, sizeof(seed), "tygbot:%lld", expires);
-    mbedtls_md_hmac(mbedtls_md_info_from_type(MBEDTLS_MD_SHA256), tg_cfg.cookie_key, 32, (const unsigned char *)seed, strlen(seed), hash);
+    tg_hmac_sha256(tg_cfg.cookie_key, 32, (const unsigned char *)seed, strlen(seed), hash);
     for (int i = 0; i < 32; i++) snprintf(out + 2*i, 3, "%02x", hash[i]);
 }
 static bool cookie_ok(const char *cookie) {

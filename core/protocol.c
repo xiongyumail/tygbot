@@ -14,7 +14,6 @@
 #include "esp_timer.h"
 #include "esp_log.h"
 #include "esp_heap_caps.h"
-#include "mbedtls/md5.h"
 #include "mbedtls/base64.h"
 
 #define WS_UP BIT0
@@ -191,8 +190,8 @@ static char *make_request(cJSON *body, const char *token, const char *kind) {
     if (!token) {
         struct timeval now; gettimeofday(&now, NULL);
         char seed[80]; snprintf(seed, sizeof(seed), "EA3vWPmfxhWUit2s%lld", (long long)now.tv_sec * 1000 + now.tv_usec / 1000);
-        unsigned char hash[16]; mbedtls_md5((const unsigned char *)seed, strlen(seed), hash);
-        for (int i = 0; i < 16; i++) snprintf(anonymous + i * 2, 3, "%02X", hash[i]);
+        tg_md5_hex(seed, anonymous);
+        for (int i = 0; i < 32; i++) anonymous[i] = (char)toupper((unsigned char)anonymous[i]);
         token = anonymous;
     }
     cJSON_AddStringToObject(header, "time_stamp", stamp); cJSON_AddStringToObject(header, "token", token);
