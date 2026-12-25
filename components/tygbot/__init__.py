@@ -50,7 +50,7 @@ def validate_framework(config):
     if not ESPHOME_VERSION.startswith(TESTED_ESPHOME):
         _LOGGER.warning("TYGBot is tested with ESPHome %s; found %s",
                         ", ".join(version + "x" for version in TESTED_ESPHOME), ESPHOME_VERSION)
-    # HA shows the project version as the firmware: append the built commit, e.g. 1.4.0+a1b2c.
+    # HA shows the project version as the firmware: append the built commit, e.g. 1.3.3+a1b2c.
     project = fv.full_config.get().get("esphome", {}).get("project")
     commit = build_commit()
     if commit and project and "+" not in project["version"]:

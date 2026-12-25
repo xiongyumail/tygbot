@@ -28,7 +28,7 @@ function fixture() {
       const setting = args[0] === '/settings' ? JSON.parse(args[1].body).call_linked_open : null;
       return { status: 200, ok: true,
         json: async () => args[0] === '/password?from=web'
-          ? ({ ok: true, open_password: { password: '123456', display: '* 123456', end_time: '2026-01-01 13:00:00' } })
+          ? ({ ok: true, open_password: { password: '123456', display: '* 123456', end_time: '2099-01-01 13:00:00', expires_at: 4070926800 } })
           : setting === null ? ({ ok: true, seconds: 2.660329 })
           : ({ ok: true, call_linked_open: setting, detail: setting ? '来电联动开门已开启，下次来电生效' : '来电联动开门已关闭' }),
         text: async () => 'Update Successful!' };
@@ -122,6 +122,17 @@ test('offline door password updates from SSE and manual fetch button', async () 
   assert.equal(f.element('passCode').textContent, '* 123456');
   assert.equal(f.element('passMeta').textContent, '有效至 13:00');
   assert.equal(f.element('passShort').textContent, '* 123456 · 至 13:00');
+  // Expired password is hidden immediately without waiting for server push.
+  f.handlers.events.password({ password: '123456', display: '* 123456', end_time: '2020-01-01 13:00:00', expires_at: 1577854800 });
+  assert.equal(f.element('passCard').hidden, true);
+  assert.equal(f.element('passShort').textContent, '—');
+  // Active password hides if session logs out, and copy does not falsely claim success without clipboard.
+  f.handlers.events.password({ password: '123456', display: '* 123456', end_time: '2099-01-01 13:00:00', expires_at: 4070926800 });
+  assert.equal(f.element('passCard').hidden, false);
+  await f.element('copyPass').onclick();
+  assert.equal(f.element('msg').textContent, '请手动输入 123456');
+  f.handlers.events.login({ ok: false });
+  assert.equal(f.element('passCard').hidden, true);
   f.handlers.events.password({ password: '' });
   assert.equal(f.element('passCard').hidden, true);
 });

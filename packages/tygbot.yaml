@@ -1,14 +1,14 @@
 substitutions:
   device_name: tygbot
   device_friendly_name: TYGBot
-  repository_ref: v1.4.0
+  repository_ref: v1.3.3
 
 esphome:
   name: ${device_name}
   friendly_name: ${device_friendly_name}
   project:
     name: xiongyu.tygbot
-    version: "1.4.0"
+    version: "1.3.3"
   compile_process_limit: 2
 
 esp32:

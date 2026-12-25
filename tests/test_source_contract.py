@@ -142,8 +142,8 @@ class SourceContract(unittest.TestCase):
     def test_remote_package_and_component_are_version_pinned(self):
         example = (ROOT / "tygbot.example.yaml").read_text()
         package = PACKAGE.read_text()
-        self.assertIn("github://xiongyumail/tygbot/packages/tygbot.yaml@v1.4.0", example)
-        self.assertIn("repository_ref: v1.4.0", package)
+        self.assertIn("github://xiongyumail/tygbot/packages/tygbot.yaml@v1.3.3", example)
+        self.assertIn("repository_ref: v1.3.3", package)
         self.assertIn("ref: ${repository_ref}", package)
         self.assertNotIn("type: local", package)
         self.assertIn("refresh: always", package)
@@ -343,6 +343,17 @@ class SourceContract(unittest.TestCase):
         notice = "仅供授权测试使用，非官方项目。"
         for filename in ("README.md", "core/index.html", "core/login.html"):
             self.assertIn(notice, (ROOT / filename).read_text())
+
+    def test_offline_password_lifecycle_contracts(self):
+        web = (ROOT / "core/web.c").read_text()
+        protocol = (ROOT / "core/protocol.c").read_text()
+        self.assertIn("tg_open_password", protocol)
+        self.assertIn("tg_door_yield_tls", protocol)
+        self.assertIn("tg_utf8_copy(out->door", protocol)
+        self.assertIn("tg_open_pass_expired", web)
+        self.assertIn("pass_prune_expired()", web)
+        self.assertIn("if (ok) tg_pass_clear();", web)
+        self.assertIn('if (!strcmp(path, "/password"))', web)
 
 if __name__ == "__main__":
     unittest.main()

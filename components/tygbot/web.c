@@ -26,7 +26,7 @@ extern const unsigned int events_size;
 extern const unsigned char setup_start[];
 extern const unsigned int setup_size;
 #define TG_SSE_STACK_BYTES 6144
-#define TG_WEB_VERSION "1.4.0"
+#define TG_WEB_VERSION "1.3.3"
 typedef struct { uint32_t sequence; char kind[16], data[TG_EVENT_SIZE]; } event_record;
 static event_record history[TG_EVENT_COUNT];
 static uint32_t sequence;
@@ -89,8 +89,21 @@ static cJSON *pass_json(const tg_open_pass *p) {
     cJSON_AddStringToObject(v, "end_time", p->end_time);
     cJSON_AddStringToObject(v, "at", p->at);
     cJSON_AddNumberToObject(v, "ts", (double)p->ts);
+    if (p->expires_at > 0) cJSON_AddNumberToObject(v, "expires_at", (double)p->expires_at);
     cJSON_AddStringToObject(v, "door", p->door);
     return v;
+}
+static void pass_prune_expired(void) {
+    if (!tg_time_ready()) return;
+    int64_t now = (int64_t)time(NULL);
+    bool cleared = false;
+    xSemaphoreTake(tg_state_lock, portMAX_DELAY);
+    if (*last_pass.password && tg_open_pass_expired(&last_pass, now)) {
+        memset(&last_pass, 0, sizeof(last_pass));
+        cleared = true;
+    }
+    xSemaphoreGive(tg_state_lock);
+    if (cleared) { cJSON *v = cJSON_CreateObject(); cJSON_AddStringToObject(v, "password", ""); tg_event("password", v); cJSON_Delete(v); }
 }
 void tg_pass_note(const tg_open_pass *pass) {
     if (!pass || !*pass->password) return;
@@ -108,6 +121,7 @@ void tg_pass_clear(void) {
     if (had) { cJSON *v = cJSON_CreateObject(); cJSON_AddStringToObject(v, "password", ""); tg_event("password", v); cJSON_Delete(v); }
 }
 void tg_door_status_get(tg_door_status *out) {
+    pass_prune_expired();
     xSemaphoreTake(tg_state_lock, portMAX_DELAY);
     out->busy = busy; out->busy_sequence = busy_sequence; out->login = login;
     out->has_door = *last_door_detail != 0;
@@ -173,6 +187,7 @@ void tg_door_note(bool ok, const char *detail, double seconds, double reply_wait
     xSemaphoreGive(tg_state_lock); free(text); tg_event("door", v); cJSON_Delete(v);
 }
 cJSON *tg_snapshot(void) {
+    pass_prune_expired();
     cJSON *v = cJSON_CreateObject();
     tg_target_state selected;
     xSemaphoreTake(tg_state_lock, portMAX_DELAY);
@@ -427,6 +442,7 @@ static void worker(void *unused) {
             tg_copy(j.caller, sizeof(j.caller), pending.caller); strcpy(j.source, "来电联动");
         }
         if (!have_job) {
+            pass_prune_expired();
             if (esp_timer_get_time() >= next_check && esp_timer_get_time() >= manual_until && tg_time_ready()) {
                 int64_t delay = 1000000;
                 if (xSemaphoreTake(tg_action_lock, 0)) { delay = check_door(); xSemaphoreGive(tg_action_lock); }
@@ -459,6 +475,7 @@ static void worker(void *unused) {
                     else
                         strncat(detail, "；来电已结束，无需发送 603", TG_DETAIL - strlen(detail) - 1);
                 }
+                if (ok) tg_pass_clear();
                 if (!ok && !j.automatic && strstr(detail, "服务器未确认开门成功")) {
                     tg_open_pass pass = {0}; char pass_detail[TG_DETAIL] = "";
                     if (tg_open_password(&pass, pass_detail)) {
@@ -480,7 +497,7 @@ static void worker(void *unused) {
         } else if (j.kind == JOB_PASSWORD) {
             tg_open_pass pass = {0};
             ok = tg_open_password(&pass, detail);
-            code = ok ? 200 : 409;
+            code = ok ? 200 : !strcmp(detail, TG_LOGGED_OUT) ? 401 : strstr(detail, "选择") ? 409 : 500;
             if (ok) {
                 tg_pass_note(&pass);
                 cJSON_AddItemToObject(result, "open_password", pass_json(&pass));

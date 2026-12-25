@@ -60,13 +60,15 @@ typedef struct {
 /* Offline door password fetched from the cloud; kept in RAM only. */
 typedef struct {
     char password[24], start_time[24], end_time[24], at[24], door[96];
-    int64_t ts;
+    int64_t ts, expires_at;
 } tg_open_pass;
 
 const char *tg_string(const cJSON *value, const char *key);
 cJSON *tg_parse_json(const char *text);
 bool tg_is_code(const cJSON *value, const char *key, const char *code);
 bool tg_copy(char *dest, size_t capacity, const char *value);
+/* Copy clean UTF-8 text truncated on a code-point boundary. */
+bool tg_utf8_copy(char *dest, size_t capacity, const char *value);
 /* Convert a raw caller identifier to the selected door label, or "未知门禁". */
 bool tg_call_source(const tg_target_state *target, const char *caller, char *source, size_t capacity);
 bool tg_on_captive_interface(bool active, const char *local_ip, const char *ap_ip);
@@ -79,6 +81,8 @@ bool tg_open_ok(const cJSON *value);
 void tg_open_detail(const cJSON *value, char *detail, size_t capacity);
 bool tg_parse_open_password(const cJSON *value, tg_open_pass *out, char *detail, size_t capacity);
 void tg_open_pass_display(const char *password, char *out, size_t capacity);
+bool tg_parse_shanghai_time(const char *text, int64_t *out);
+bool tg_open_pass_expired(const tg_open_pass *pass, int64_t now);
 bool tg_select_room(const cJSON *value, const tg_config *config, tg_room *room, char *detail);
 bool tg_parse_doors(const cJSON *value, tg_door *doors, size_t *count, char *detail);
 bool tg_select_door(const tg_config *config, const tg_door *doors, size_t count, size_t *index);

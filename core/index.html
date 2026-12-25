@@ -260,6 +260,23 @@ function setDoor(state) {      // idle / off / busy / done
 const S = { login: null, last_door: null, version: null, commit: '', call: null,
   target: null, call_linked_open: false, open_password: null };
 let mine = false;   // 本页发起的开门：按钮和提示由点击流程管
+let passTimer = null;
+function passExpiryMs(p) {
+  if (!p) return 0;
+  if (p.expires_at > 0) return p.expires_at * 1000;
+  if (p.end_time && /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(p.end_time)) {
+    const ms = Date.parse(p.end_time.replace(' ', 'T') + '+08:00');
+    return Number.isFinite(ms) ? ms : 0;
+  }
+  return p.ts > 0 ? (p.ts + 3600) * 1000 : 0;
+}
+function activePass() {
+  const p = S.open_password && S.open_password.password ? S.open_password : null;
+  if (!p) return null;
+  const exp = passExpiryMs(p);
+  if (exp > 0 && Date.now() >= exp) return null;
+  return p;
+}
 
 function render() {
   loggedOut = !!(S.login && !S.login.ok);
@@ -276,7 +293,15 @@ function render() {
   $('householdName').textContent = S.target && S.target.household || '—';
   $('doorName').textContent = S.target && S.target.door || '—';
   $('chooseTarget').hidden = loggedOut;
-  const p = S.open_password && S.open_password.password ? S.open_password : null;
+  const p = loggedOut ? null : activePass();
+  clearTimeout(passTimer); passTimer = null;
+  if (p) {
+    const exp = passExpiryMs(p);
+    if (exp > 0) {
+      const wait = Math.max(500, Math.min(exp - Date.now() + 500, 3600000));
+      passTimer = setTimeout(() => { if (!activePass()) { S.open_password = null; render(); } }, wait);
+    }
+  }
   const pDisp = p ? (p.display || ('* ' + p.password)) : '';
   const pEnd = p && p.end_time ? String(p.end_time).slice(11, 16) : '';
   $('passShort').textContent = p ? (pDisp + (pEnd ? ' · 至 ' + pEnd : '')) : '—';
@@ -450,13 +475,25 @@ $('getPass').onclick = async () => {
   $('getPass').disabled = false;
   render();
 };
-$('copyPass').onclick = async () => {
-  const p = S.open_password && S.open_password.password;
-  if (!p) return;
+async function copyText(text) {
+  if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
+    try { await navigator.clipboard.writeText(text); return true; } catch (_) {}
+  }
   try {
-    if (navigator.clipboard && navigator.clipboard.writeText) await navigator.clipboard.writeText(p);
-    say(msg, '已复制密码 ' + p, 'ok');
-  } catch (_) { say(msg, '请手动输入 ' + p, ''); }
+    const ta = document.createElement('textarea');
+    ta.value = text; ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select();
+    const ok = !!document.execCommand && document.execCommand('copy');
+    document.body.removeChild(ta);
+    return ok;
+  } catch (_) { return false; }
+}
+$('copyPass').onclick = async () => {
+  const p = activePass();
+  if (!p) { render(); return; }
+  if (await copyText(p.password)) say(msg, '已复制密码 ' + p.password, 'ok');
+  else say(msg, '请手动输入 ' + p.password, '');
 };
 
 let availableHouseholds = [], availableDoors = [], savedTarget = null, doorLoadSequence = 0;

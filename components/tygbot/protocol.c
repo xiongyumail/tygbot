@@ -444,6 +444,10 @@ bool tg_open_password(tg_open_pass *out, char *detail) {
         if (!tg_refresh(false, detail)) return false;
     }
     if (!door_unique) { error(detail, "门禁不唯一，请在设备网页选择当前门禁"); return false; }
+    if (heap_caps_get_free_size(MALLOC_CAP_8BIT) < TG_TLS_HEAP_MIN
+        || heap_caps_get_largest_free_block(MALLOC_CAP_8BIT) < TG_TLS_BLOCK_MIN) {
+        tg_door_yield_tls();
+    }
     if (!discover(detail)) return false;
     cJSON *body = cJSON_CreateObject();
     cJSON_AddStringToObject(body, "phone", room.mobile);
@@ -457,8 +461,10 @@ bool tg_open_password(tg_open_pass *out, char *detail) {
     if (ok && out) {
         out->ts = time(NULL);
         tg_timestamp(out->at, sizeof(out->at), false);
-        if (*door.group && *door.name) snprintf(out->door, sizeof(out->door), "%s · %s", door.group, door.name);
-        else tg_copy(out->door, sizeof(out->door), *door.name ? door.name : "门禁");
+        char label[200] = "";
+        if (*door.group && *door.name) snprintf(label, sizeof(label), "%s · %s", door.group, door.name);
+        else tg_copy(label, sizeof(label), *door.name ? door.name : "门禁");
+        tg_utf8_copy(out->door, sizeof(out->door), label);
     }
     return ok;
 }

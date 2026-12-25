@@ -157,6 +157,49 @@ void tg_open_pass_display(const char *password, char *out, size_t cap) {
     if (password[0] == '*') tg_copy(out, cap, password);
     else snprintf(out, cap, "* %s", password);
 }
+bool tg_utf8_copy(char *dest, size_t cap, const char *value) {
+    if (!dest || !cap) return false;
+    return copy_utf8_clean(dest, cap, value, cap - 1);
+}
+static bool read_digits(const char *p, int count, int *out) {
+    int v = 0;
+    for (int i = 0; i < count; i++) {
+        if (p[i] < '0' || p[i] > '9') return false;
+        v = v * 10 + (p[i] - '0');
+    }
+    *out = v;
+    return true;
+}
+/* Howard Hinnant's days-from-civil algorithm; parses "YYYY-MM-DD HH:MM:SS" as UTC+8 without TZ state. */
+bool tg_parse_shanghai_time(const char *text, int64_t *out) {
+    if (!text || !out || strlen(text) < 19) return false;
+    if (text[4] != '-' || text[7] != '-' || (text[10] != ' ' && text[10] != 'T') || text[13] != ':' || text[16] != ':')
+        return false;
+    int y = 0, m = 0, d = 0, H = 0, M = 0, S = 0;
+    if (!read_digits(text, 4, &y) || !read_digits(text + 5, 2, &m) || !read_digits(text + 8, 2, &d)
+        || !read_digits(text + 11, 2, &H) || !read_digits(text + 14, 2, &M) || !read_digits(text + 17, 2, &S))
+        return false;
+    if (y < 2020 || y > 2100 || m < 1 || m > 12 || d < 1 || d > 31 || H > 23 || M > 59 || S > 59) return false;
+    static const int mdays[12] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+    bool leap = (y % 4 == 0 && y % 100 != 0) || (y % 400 == 0);
+    int maxd = mdays[m - 1] + (m == 2 && leap ? 1 : 0);
+    if (d > maxd) return false;
+    int64_t yr = y - (m <= 2);
+    int64_t era = (yr >= 0 ? yr : yr - 399) / 400;
+    int64_t yoe = yr - era * 400;
+    int64_t doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1;
+    int64_t doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    int64_t days = era * 146097 + doe - 719468;
+    *out = days * 86400LL + H * 3600LL + M * 60LL + S - 8 * 3600LL;
+    return true;
+}
+bool tg_open_pass_expired(const tg_open_pass *pass, int64_t now) {
+    if (!pass || !*pass->password) return true;
+    if (now <= 0) return false;
+    if (pass->expires_at > 0) return now >= pass->expires_at;
+    if (pass->ts > 0) return now >= pass->ts + 3600LL;
+    return false;
+}
 bool tg_parse_open_password(const cJSON *v, tg_open_pass *out, char *detail, size_t cap) {
     if (out) memset(out, 0, sizeof(*out));
     const cJSON *code_item = cJSON_GetObjectItemCaseSensitive(v, "code");
@@ -184,6 +227,8 @@ bool tg_parse_open_password(const cJSON *v, tg_open_pass *out, char *detail, siz
             strcpy(out->password, clean);
             copy_utf8_clean(out->start_time, sizeof(out->start_time), tg_string(v, "startTime"), sizeof(out->start_time) - 1);
             copy_utf8_clean(out->end_time, sizeof(out->end_time), tg_string(v, "endTime"), sizeof(out->end_time) - 1);
+            int64_t exp = 0;
+            if (tg_parse_shanghai_time(out->end_time, &exp)) out->expires_at = exp;
             if (detail && cap) tg_copy(detail, cap, "已获取临时密码");
             return true;
         }
