@@ -27,9 +27,7 @@ function fixture() {
       requests.push(args);
       const setting = args[0] === '/settings' ? JSON.parse(args[1].body).call_linked_open : null;
       return { status: 200, ok: true,
-        json: async () => args[0] === '/password?from=web'
-          ? ({ ok: true, open_password: { password: '123456', display: '* 123456', end_time: '2099-01-01 13:00:00', expires_at: 4070926800 } })
-          : setting === null ? ({ ok: true, seconds: 2.660329 })
+        json: async () => setting === null ? ({ ok: true, seconds: 2.660329 })
           : ({ ok: true, call_linked_open: setting, detail: setting ? '来电联动开门已开启，下次来电生效' : '来电联动开门已关闭' }),
         text: async () => 'Update Successful!' };
     } }
@@ -110,27 +108,24 @@ test('selected names and matched call source replace opaque identifiers', () => 
   assert.match(f.element('settingMsg').textContent, /已发送 603/);
 });
 
-test('offline door password updates from SSE and manual fetch button', async () => {
+test('offline door password card shows only when active and hides on expiry or logout', async () => {
   const f = fixture();
   f.handlers.onSnapshot({ login: { ok: true }, open_password: null });
   assert.equal(f.element('passCard').hidden, true);
-  assert.equal(f.element('passShort').textContent, '—');
-  await f.element('getPass').onclick();
-  assert.equal(f.requests.length, 1);
-  assert.equal(f.requests[0][0], '/password?from=web');
+  // Active password appears on card from SSE / fallback.
+  f.handlers.events.password({ password: '123456', display: '* 123456', end_time: '2099-01-01 13:00:00', expires_at: 4070926800 });
   assert.equal(f.element('passCard').hidden, false);
   assert.equal(f.element('passCode').textContent, '* 123456');
   assert.equal(f.element('passMeta').textContent, '有效至 13:00');
-  assert.equal(f.element('passShort').textContent, '* 123456 · 至 13:00');
+  // Copy does not falsely claim success without clipboard.
+  await f.element('copyPass').onclick();
+  assert.equal(f.element('msg').textContent, '请手动输入 123456');
   // Expired password is hidden immediately without waiting for server push.
   f.handlers.events.password({ password: '123456', display: '* 123456', end_time: '2020-01-01 13:00:00', expires_at: 1577854800 });
   assert.equal(f.element('passCard').hidden, true);
-  assert.equal(f.element('passShort').textContent, '—');
-  // Active password hides if session logs out, and copy does not falsely claim success without clipboard.
+  // Active password hides if session logs out or server clears it.
   f.handlers.events.password({ password: '123456', display: '* 123456', end_time: '2099-01-01 13:00:00', expires_at: 4070926800 });
   assert.equal(f.element('passCard').hidden, false);
-  await f.element('copyPass').onclick();
-  assert.equal(f.element('msg').textContent, '请手动输入 123456');
   f.handlers.events.login({ ok: false });
   assert.equal(f.element('passCard').hidden, true);
   f.handlers.events.password({ password: '' });

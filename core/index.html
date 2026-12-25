@@ -64,7 +64,7 @@
   .item .v.act > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .ghost { padding: 5px 12px; font-size: 13px; border-radius: 999px; border: 1px solid var(--line);
            background: transparent; color: var(--fg); cursor: pointer; }
-  #chooseTarget, #relogin, #getPass { flex: 0 0 auto; color: var(--accent); background: var(--accent-soft); border-color: transparent; }
+  #chooseTarget, #relogin { flex: 0 0 auto; color: var(--accent); background: var(--accent-soft); border-color: transparent; }
   .pass-box { width: 100%; margin-top: 14px; padding: 12px 14px; border-radius: 12px; background: var(--card);
               border: 1px solid var(--line); box-shadow: var(--card-shadow); text-align: center; }
   .pass-title { font-size: 12px; color: var(--muted); }
@@ -142,8 +142,6 @@
 
   <section class="card">
     <div class="item"><span class="k">上次开门</span><span class="v" id="last">—</span></div>
-    <div class="item"><span class="k">临时密码</span>
-      <span class="v act"><span id="passShort">—</span> <button class="ghost" id="getPass" type="button">获取</button></span></div>
     <div class="item"><span class="k">当前住房</span><span class="v" id="householdName">—</span></div>
     <div class="item"><span class="k">当前门禁</span>
       <span class="v act"><span id="doorName">—</span> <button class="ghost" id="chooseTarget" type="button">选择</button></span></div>
@@ -304,8 +302,6 @@ function render() {
   }
   const pDisp = p ? (p.display || ('* ' + p.password)) : '';
   const pEnd = p && p.end_time ? String(p.end_time).slice(11, 16) : '';
-  $('passShort').textContent = p ? (pDisp + (pEnd ? ' · 至 ' + pEnd : '')) : '—';
-  $('getPass').hidden = loggedOut;
   $('passCard').hidden = !p;
   if (p) {
     $('passCode').textContent = pDisp;
@@ -457,24 +453,6 @@ $('phone').onkeydown = e => { if (e.key === 'Enter') $('send').click(); };
 $('captcha').onkeydown = e => { if (e.key === 'Enter') $('captchaOk').click(); };
 $('sms').onkeydown = e => { if (e.key === 'Enter') $('loginBtn').click(); };
 $('relogin').onclick = () => showLogin(!loggedOut);
-$('getPass').onclick = async () => {
-  if (loggedOut) { showLogin(false); $('phone').focus(); return; }
-  $('getPass').disabled = true;
-  const stop = ticking(msg, '获取临时密码');
-  try {
-    const r = await fetch('/password?from=web', { method: 'POST' });
-    const j = await r.json();
-    stop();
-    if (j.ok && j.open_password && j.open_password.password) {
-      S.open_password = j.open_password;
-      say(msg, '已获取临时密码，请在门禁输入', 'ok');
-    } else say(msg, j.detail || '获取临时密码失败', 'bad');
-  } catch (e) {
-    stop(); say(msg, '服务未连接', 'bad');
-  }
-  $('getPass').disabled = false;
-  render();
-};
 async function copyText(text) {
   if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
     try { await navigator.clipboard.writeText(text); return true; } catch (_) {}
