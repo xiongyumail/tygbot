@@ -43,6 +43,8 @@ void tg_target_note(const tg_room *room, const tg_door *door, bool door_selected
 void tg_target_state_get(tg_target_state *out);
 
 void tg_protocol_init(void);
+/* Releases the idle door WSS while holding tg_action_lock so talkback TLS has heap room. */
+void tg_door_yield_tls(void);
 /* 服务发现只发布地址副本；对讲任务独占认证和 HTTP。地址变化只提前重试，不作废已有配置。 */
 void tg_talk_endpoint(const char *url, int port);
 /* 拉取 SIP 配置；失败时 *retry_s 给出建议的重试间隔（秒）。 */

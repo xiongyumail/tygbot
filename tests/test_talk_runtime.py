@@ -31,6 +31,7 @@ extern tg_talk_auth tg_talk;
 int xSemaphoreTake(SemaphoreHandle_t, int);
 int xSemaphoreGive(SemaphoreHandle_t);
 void tg_sip_kick(void);
+void tg_door_yield_tls(void);
 void tg_talk_endpoint(const char *, int);
 bool tg_talk_fetch(tg_sip_config *, char *, int *);
 bool tg_time_ready(void);
@@ -60,10 +61,10 @@ HARNESS = r'''
 #include <stdlib.h>
 #include <string.h>
 SemaphoreHandle_t tg_state_lock, tg_action_lock = (void *)2;
-static bool door_busy, action_held;
+static bool door_busy, action_held, door_ws_held;
 tg_talk_auth tg_talk = {"13800000000", "e10adc3949ba59abbe56e057f20f883e"};
 struct mock_http { esp_http_client_config_t cfg; int step, status; bool connected; size_t offset; const char *body; char cookie[256]; } client;
-static int inits, requests, connects, cleaned, scenario, drops, kicks;
+static int inits, requests, connects, cleaned, scenario, drops, kicks, yields;
 static size_t heap = 200000, largest = 200000;
 static char expanded_xml[5000];
 static bool clock_ready = true;
@@ -73,6 +74,10 @@ int xSemaphoreTake(SemaphoreHandle_t m, int t) {
 }
 int xSemaphoreGive(SemaphoreHandle_t m) { if (m == tg_action_lock) { assert(action_held); action_held = false; } return 1; }
 void tg_sip_kick(void) { kicks++; }
+void tg_door_yield_tls(void) {
+ assert(action_held); yields++;
+ if (door_ws_held) { door_ws_held = false; heap += 32768; largest = 49152; }
+}
 bool tg_time_ready(void) { return clock_ready; }
 size_t heap_caps_get_free_size(int c) { (void)c; return heap; }
 size_t heap_caps_get_largest_free_block(int c) { (void)c; return largest < heap ? largest : heap; }
@@ -140,7 +145,7 @@ bool esp_http_client_is_persistent_connection(esp_http_client_handle_t h) { (voi
 int esp_http_client_get_and_clear_last_tls_error(esp_http_client_handle_t h, int *error, int *flags) {
  (void)h; *error = scenario == 11 ? -32512 : 0; *flags = 0; return 0;
 }
-static void reset(int s) { scenario = s; inits = requests = connects = cleaned = drops = 0; }
+static void reset(int s) { scenario = s; inits = requests = connects = cleaned = drops = yields = 0; }
 int main(void) {
  char detail[TG_DETAIL]; tg_sip_config cfg; int retry;
  tg_talk_endpoint("https://lxj.taoyuangu.com:8443/vdcs_hori/terminalHandle", 6000); assert(kicks == 1);
@@ -160,9 +165,19 @@ int main(void) {
  heap = 61096; largest = 49152; reset(0); assert(tg_talk_fetch(&cfg, detail, &retry)); assert(requests == 4 && cleaned == 1 && heap == 61096);
  reset(9); assert(tg_talk_fetch(&cfg, detail, &retry)); assert(requests == 4 && cleaned == 1 && heap == 61096);
  reset(11); assert(!tg_talk_fetch(&cfg, detail, &retry)); assert(strstr(detail, "TLS -32512")); assert(cleaned == 1 && connects == 0 && heap == 61096);
- largest = 20000; reset(0); assert(!tg_talk_fetch(&cfg, detail, &retry)); assert(strstr(detail, "最大块 19 KB")); assert(requests == 0 && cleaned == 1 && retry == 60);
+ /* 堆碎片化且门禁 WSS 占着大块时：持锁让出门禁 WSS 后复检通过并完成拉取。 */
+ heap = 50000; largest = 17408; door_ws_held = true; reset(0);
+ assert(tg_talk_fetch(&cfg, detail, &retry));
+ assert(yields == 1 && !door_ws_held && requests == 4 && connects == 1 && cleaned == 1);
+ /* 门禁忙时不打断、不让出 WSS。 */
+ heap = 50000; largest = 17408; door_ws_held = true; door_busy = true; reset(0);
+ assert(!tg_talk_fetch(&cfg, detail, &retry));
+ assert(strstr(detail, "门禁请求进行中") && yields == 0 && door_ws_held && requests == 0 && retry == 15 && cleaned == 1);
+ door_busy = false; door_ws_held = false;
+ /* 即使让出 WSS 仍不足：返回内存不足并 60 秒后重试。 */
+ heap = 61096; largest = 20000; reset(0); assert(!tg_talk_fetch(&cfg, detail, &retry)); assert(strstr(detail, "最大块 19 KB")); assert(yields == 1 && requests == 0 && cleaned == 1 && retry == 60);
  largest = 200000;
- heap = 20000; reset(0); assert(!tg_talk_fetch(&cfg, detail, &retry)); assert(strstr(detail, "内存不足")); assert(requests == 0 && retry == 60); heap = 200000;
+ heap = 20000; reset(0); assert(!tg_talk_fetch(&cfg, detail, &retry)); assert(strstr(detail, "内存不足")); assert(yields == 1 && requests == 0 && retry == 60); heap = 200000;
  door_busy = true; reset(0); assert(!tg_talk_fetch(&cfg, detail, &retry)); assert(strstr(detail, "门禁请求进行中") && requests == 0 && retry == 15 && cleaned == 1); door_busy = false;
  assert(!action_held);
  clock_ready = false; reset(0); assert(!tg_talk_fetch(&cfg, detail, &retry)); assert(strstr(detail, "校时")); assert(inits == 0 && retry == 5); clock_ready = true;

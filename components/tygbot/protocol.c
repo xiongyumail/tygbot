@@ -8,6 +8,7 @@
 #include <sys/time.h>
 #include <ctype.h>
 #include "freertos/event_groups.h"
+#include "freertos/task.h"
 #include "esp_crt_bundle.h"
 #include "esp_http_client.h"
 #include "esp_websocket_client.h"
@@ -72,6 +73,12 @@ static void ws_close(void) {
     if (ws) { esp_websocket_client_stop(ws); esp_websocket_client_destroy(ws); ws = NULL; }
     ws_live = ws_closing = false;
     xEventGroupClearBits(events, WS_UP | WS_DONE | WS_FAIL);
+}
+void tg_door_yield_tls(void) {
+    if (!ws) return;
+    ws_close();
+    /* Let the FreeRTOS idle task reclaim the stopped websocket task stack before heap checks. */
+    vTaskDelay(pdMS_TO_TICKS(50));
 }
 static void invalidate(void) {
     memset(&room, 0, sizeof(room)); memset(&door, 0, sizeof(door));
@@ -425,8 +432,8 @@ static bool open_selected(bool dry, const char *caller, uint32_t generation, cha
     }
     cJSON *reply = exchange("OpenDoor", body, detail, reply_wait);
     if (!reply) return false;
-    bool ok = tg_open_ok(reply); cJSON_Delete(reply);
-    error(detail, ok ? "开门成功（服务器已确认）" : "服务器未确认开门成功；没有自动重发"); return ok;
+    bool ok = tg_open_ok(reply); tg_open_detail(reply, detail, TG_DETAIL); cJSON_Delete(reply);
+    return ok;
 }
 bool tg_open(bool dry, char *detail, double *reply_wait) { return open_selected(dry, NULL, 0, detail, reply_wait); }
 bool tg_open_call(const char *caller, uint32_t generation, char *detail, double *reply_wait) {

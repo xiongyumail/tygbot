@@ -101,6 +101,50 @@ bool tg_cps_ok(const cJSON *v) { return tg_is_code(v, "code", "0"); }
 bool tg_open_ok(const cJSON *v) {
     return tg_uums_ok(v, "0") && !strcmp(tg_string(v, "data"), "开门成功");
 }
+static size_t copy_utf8_clean(char *dest, size_t cap, const char *src, size_t max_bytes) {
+    if (!dest || !cap) return 0;
+    if (!src) { *dest = 0; return 0; }
+    while (*src && (unsigned char)*src <= 32) src++;
+    size_t limit = cap - 1;
+    if (max_bytes < limit) limit = max_bytes;
+    size_t out = 0;
+    for (const unsigned char *p = (const unsigned char *)src; *p; ) {
+        if (*p < 32) { p++; continue; }
+        size_t n = (*p & 0x80) == 0 ? 1 : (*p & 0xe0) == 0xc0 ? 2 : (*p & 0xf0) == 0xe0 ? 3 : (*p & 0xf8) == 0xf0 ? 4 : 1;
+        for (size_t i = 1; i < n; i++) if (!p[i]) { n = 0; break; }
+        if (!n || out + n > limit) break;
+        memcpy(dest + out, p, n);
+        out += n;
+        p += n;
+    }
+    while (out && dest[out - 1] == ' ') out--;
+    dest[out] = 0;
+    return out;
+}
+void tg_open_detail(const cJSON *v, char *detail, size_t cap) {
+    if (!detail || !cap) return;
+    if (tg_open_ok(v)) { tg_copy(detail, cap, "开门成功（服务器已确认）"); return; }
+    char note[64] = "";
+    const char *keys[] = {"reason", "message", "data"};
+    for (unsigned i = 0; i < sizeof(keys) / sizeof(*keys) && !*note; i++) {
+        const char *text = tg_string(v, keys[i]);
+        if (*text && strcmp(text, "开门成功")) copy_utf8_clean(note, sizeof(note), text, 60);
+    }
+    if (!*note) {
+        const char *code_keys[] = {"code", "result"};
+        for (unsigned i = 0; i < sizeof(code_keys) / sizeof(*code_keys) && !*note; i++) {
+            const cJSON *item = cJSON_GetObjectItemCaseSensitive(v, code_keys[i]);
+            char code[25] = "";
+            if (cJSON_IsString(item) && item->valuestring && strcmp(item->valuestring, "0")
+                && copy_utf8_clean(code, sizeof(code), item->valuestring, 24))
+                snprintf(note, sizeof(note), "代码 %s", code);
+            else if (cJSON_IsNumber(item) && item->valuedouble == item->valueint && item->valueint != 0)
+                snprintf(note, sizeof(note), "代码 %d", item->valueint);
+        }
+    }
+    if (*note) snprintf(detail, cap, "服务器未确认开门成功（%s）；没有自动重发", note);
+    else tg_copy(detail, cap, "服务器未确认开门成功；没有自动重发");
+}
 bool tg_select_room(const cJSON *v, const tg_config *cfg, tg_room *out, char *detail) {
     memset(out, 0, sizeof(*out));
     const cJSON *data = cJSON_GetObjectItemCaseSensitive(v, "data");

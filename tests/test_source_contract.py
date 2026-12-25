@@ -142,8 +142,8 @@ class SourceContract(unittest.TestCase):
     def test_remote_package_and_component_are_version_pinned(self):
         example = (ROOT / "tygbot.example.yaml").read_text()
         package = PACKAGE.read_text()
-        self.assertIn("github://xiongyumail/tygbot/packages/tygbot.yaml@v1.3.1", example)
-        self.assertIn("repository_ref: v1.3.1", package)
+        self.assertIn("github://xiongyumail/tygbot/packages/tygbot.yaml@v1.3.2", example)
+        self.assertIn("repository_ref: v1.3.2", package)
         self.assertIn("ref: ${repository_ref}", package)
         self.assertNotIn("type: local", package)
         self.assertIn("refresh: always", package)
@@ -210,6 +210,8 @@ class SourceContract(unittest.TestCase):
         # Only a non-blocking take around a new TLS handshake; a busy door defers the fetch.
         self.assertEqual(talk.count("xSemaphoreTake(tg_action_lock, 0)"), 1)
         self.assertEqual(talk.count("xSemaphoreGive(tg_action_lock)"), 1)
+        self.assertIn("tg_door_yield_tls()", talk)
+        self.assertIn("tg_open_detail(", (ROOT / "core/protocol.c").read_text())
         web = (ROOT / "core/web.c").read_text()
         self.assertNotIn("tg_talk_fetch(", web)
         self.assertIn("tg_talk_fetch(&cfg, detail, &retry_s)", sip)

@@ -64,8 +64,12 @@ static esp_err_t response_header(esp_http_client_event_t *event) {
     return ESP_OK;
 }
 
+static bool has_tls_room(void) {
+    return heap_caps_get_free_size(MALLOC_CAP_8BIT) >= TG_TLS_HEAP_MIN
+        && heap_caps_get_largest_free_block(MALLOC_CAP_8BIT) >= TG_TLS_BLOCK_MIN;
+}
 static bool room_for_request(char *detail) {
-    /* 只在新建 TLS 前检查；真机维持门禁连接时约有 61 KB 可用。 */
+    /* 只在新建 TLS 前检查；堆碎片化时可先临时让出门禁 WSS 再复检。 */
     size_t free_bytes = heap_caps_get_free_size(MALLOC_CAP_8BIT);
     size_t largest = heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);
     if (free_bytes >= TG_TLS_HEAP_MIN && largest >= TG_TLS_BLOCK_MIN) return true;
@@ -85,13 +89,22 @@ static char *talk_http(talk_work *w, char *detail, int *retry_s) {
     char *out = NULL; size_t used = 0, cap = 512;
     for (int attempt = 0; attempt < 2; attempt++) {
         bool reused = w->connected;
-        if (!reused && !room_for_request(detail)) { *retry_s = 60; return NULL; }
-        if (!reused && !xSemaphoreTake(tg_action_lock, 0)) {
-            tg_copy(detail, TG_DETAIL, "门禁请求进行中，稍后重试"); *retry_s = 15; return NULL;
+        if (!reused) {
+            if (!xSemaphoreTake(tg_action_lock, 0)) {
+                tg_copy(detail, TG_DETAIL, "门禁请求进行中，稍后重试"); *retry_s = 15; return NULL;
+            }
+            bool ready = has_tls_room();
+            if (!ready) { tg_door_yield_tls(); ready = room_for_request(detail); }
+            if (ready) {
+                if (*w->session.cookie) esp_http_client_set_header(w->h, "Cookie", w->session.cookie);
+                rc = esp_http_client_open(w->h, length);
+            }
+            xSemaphoreGive(tg_action_lock);
+            if (!ready) { *retry_s = 60; return NULL; }
+        } else {
+            if (*w->session.cookie) esp_http_client_set_header(w->h, "Cookie", w->session.cookie);
+            rc = esp_http_client_open(w->h, length);
         }
-        if (*w->session.cookie) esp_http_client_set_header(w->h, "Cookie", w->session.cookie);
-        rc = esp_http_client_open(w->h, length);
-        if (!reused) xSemaphoreGive(tg_action_lock);
         if (rc == ESP_OK) w->connected = true;
         if (rc == ESP_OK && esp_http_client_write(w->h, w->body, length) != (int)length) rc = ESP_FAIL;
         if (rc == ESP_OK || !reused) break;

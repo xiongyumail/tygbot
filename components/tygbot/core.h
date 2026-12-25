@@ -75,6 +75,7 @@ bool tg_code_valid(const char *value, bool allow_empty);
 bool tg_uums_ok(const cJSON *value, const char *code);
 bool tg_cps_ok(const cJSON *value);
 bool tg_open_ok(const cJSON *value);
+void tg_open_detail(const cJSON *value, char *detail, size_t capacity);
 bool tg_select_room(const cJSON *value, const tg_config *config, tg_room *room, char *detail);
 bool tg_parse_doors(const cJSON *value, tg_door *doors, size_t *count, char *detail);
 bool tg_select_door(const tg_config *config, const tg_door *doors, size_t count, size_t *index);

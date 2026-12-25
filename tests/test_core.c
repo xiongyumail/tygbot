@@ -41,8 +41,16 @@ int main(void) {
     for (unsigned i=0;i<sizeof(bad)/sizeof(*bad);i++) CHECK(!tg_url_allowed(bad[i], false, false));
     cJSON *v = json("{\"code\":0,\"data\":{\"areaList\":[]}}"); CHECK(tg_cps_ok(v)); CHECK(!tg_uums_ok(v, "0")); cJSON_Delete(v);
     v = json("{\"result\":\"0\",\"code\":\"1\"}"); CHECK(tg_uums_ok(v,"1")); CHECK(!tg_uums_ok(v,"0")); cJSON_Delete(v);
-    v = json("{\"result\":\"0\",\"code\":0,\"data\":\"开门成功\"}"); CHECK(tg_open_ok(v)); cJSON_Delete(v);
-    v = json("{\"result\":\"0\",\"code\":0,\"data\":\"失败\"}"); CHECK(!tg_open_ok(v)); cJSON_Delete(v);
+    v = json("{\"result\":\"0\",\"code\":0,\"data\":\"开门成功\"}"); CHECK(tg_open_ok(v));
+    char open_msg[TG_DETAIL] = ""; tg_open_detail(v, open_msg, sizeof(open_msg)); CHECK(!strcmp(open_msg, "开门成功（服务器已确认）")); cJSON_Delete(v);
+    v = json("{\"result\":\"0\",\"code\":0,\"data\":\"失败\"}"); CHECK(!tg_open_ok(v));
+    tg_open_detail(v, open_msg, sizeof(open_msg)); CHECK(!strcmp(open_msg, "服务器未确认开门成功（失败）；没有自动重发")); cJSON_Delete(v);
+    v = json("{\"result\":\"1\",\"code\":1001,\"reason\":\"门禁设备离线\"}"); CHECK(!tg_open_ok(v));
+    tg_open_detail(v, open_msg, sizeof(open_msg)); CHECK(!strcmp(open_msg, "服务器未确认开门成功（门禁设备离线）；没有自动重发")); cJSON_Delete(v);
+    v = json("{\"result\":\"1\",\"code\":2002}"); CHECK(!tg_open_ok(v));
+    tg_open_detail(v, open_msg, sizeof(open_msg)); CHECK(!strcmp(open_msg, "服务器未确认开门成功（代码 2002）；没有自动重发")); cJSON_Delete(v);
+    v = json("{\"result\":\"0\",\"code\":0}"); CHECK(!tg_open_ok(v));
+    tg_open_detail(v, open_msg, sizeof(open_msg)); CHECK(!strcmp(open_msg, "服务器未确认开门成功；没有自动重发")); cJSON_Delete(v);
     v = json("{\"code\":0,\"data\":\"开门成功\"}"); CHECK(!tg_open_ok(v)); cJSON_Delete(v);
     v = json("{\"result\":false,\"code\":false,\"data\":\"开门成功\"}"); CHECK(!tg_open_ok(v)); cJSON_Delete(v);
     v = json("{\"code\":0,\"data\":{\"areaList\":[{\"organizationSeq\":\"org\",\"list\":[{\"valid\":1,\"mobile\":\"13800000000\",\"token\":\"fake-token\",\"householdSerial\":\"room\"}]}]}}");
